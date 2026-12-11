@@ -87,7 +87,12 @@ async function setupDelay() {
 setupDelay().then(ok => { if (ok && code) render(); });
 
 function render() {
-  const html = decodeURIComponent(code);
+  let html = decodeURIComponent(code);
+  // 遅い回線のときは、キャッシュを使わず毎回読み込ませる
+  if (delayParam) {
+    const t = Date.now();
+    html = html.replace(/(https?:\/\/[^"'\s)]+\.(?:png|jpe?g|gif|webp|js|css))(?=["'\s)])/g, "$1?nocache=" + t);
+  }
   const preview = document.getElementById("preview");
   let container = preview;
 
