@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>リッチアド テスト環境</title>
+  <title>リッチアド検証用プレビュー</title>
   <style>
     body {
       margin: 0;
@@ -33,16 +33,83 @@
 </head>
 <body>
 
-<h3>リッチアド プレビュー</h3>
+<h3>リッチアド検証用プレビュー</h3>
+<div id="controls" style="width:375px;margin:0 auto 10px;font-size:13px;">
+  表示倍率
+  <select id="scaleSel">
+    <option value="">等倍</option>
+    <option value="fit">画面幅に拡大（375px）※スクラッチ用</option>
+    <option value="1.31">1.31倍 ※スクラッチ用</option>
+    <option value="0.8">0.8倍（縮小）※スクラッチ用</option>
+  </select>
+  回線
+  <select id="delaySel">
+    <option value="">通常</option>
+    <option value="1500">遅い（1.5秒）</option>
+    <option value="3000">とても遅い（3秒）</option>
+  </select>
+</div>
 <div id="preview"></div>
 
 <script>
 const params = new URLSearchParams(location.search);
 const code = params.get("code");
+const scaleParam = params.get("scale") || "";
+const delayParam = params.get("delay") || "";
 
-if (code) {
-  const html = decodeURIComponent(code);
-  const container = document.getElementById("preview");
+// 倍率・回線の切り替え（URLのパラメータを変えて再読み込み）
+const scaleSel = document.getElementById("scaleSel");
+const delaySel = document.getElementById("delaySel");
+scaleSel.value = scaleParam;
+delaySel.value = delayParam;
+[["scale", scaleSel], ["delay", delaySel]].forEach(([key, sel]) => {
+  sel.addEventListener("change", () => {
+    const p = new URLSearchParams(location.search);
+    if (sel.value) p.set(key, sel.value); else p.delete(key);
+    location.search = p.toString();
+  });
+});
+
+// 遅い回線の再現：Service Worker が画像・スクリプトの読み込みを遅らせる
+async function setupDelay() {
+  if (!("serviceWorker" in navigator)) return true;
+  try {
+    await navigator.serviceWorker.register("sw.js");
+  } catch (e) {
+    return true; // 登録できない環境でも、表示だけはする
+  }
+  if (!delayParam) return true;
+  if (!navigator.serviceWorker.controller) {
+    // 初回は Service Worker が効いていないので、一度だけ読み直す
+    await navigator.serviceWorker.ready;
+    location.reload();
+    return false;
+  }
+  return true;
+}
+
+setupDelay().then(ok => { if (ok && code) render(); });
+
+function render() {
+  let html = decodeURIComponent(code);
+  // 遅い回線のときは、キャッシュを使わず毎回読み込ませる
+  if (delayParam) {
+    const t = Date.now();
+    html = html.replace(/(https?:\/\/[^"'\s)]+\.(?:png|jpe?g|gif|webp|js|css))(?=["'\s)])/g, "$1?nocache=" + t);
+  }
+  const preview = document.getElementById("preview");
+  let container = preview;
+
+  // 拡大・縮小の再現：配信先が広告を transform で拡大する状態を作る
+  if (scaleParam) {
+    const s = scaleParam === "fit" ? 375 / 300 : Number(scaleParam);
+    const stage = document.createElement("div");
+    stage.style.cssText = "width:300px;transform:scale(" + s + ");transform-origin:0 0;";
+    preview.style.overflow = "hidden";
+    preview.appendChild(stage);
+    new ResizeObserver(() => { preview.style.height = stage.offsetHeight * s + "px"; }).observe(stage);
+    container = stage;
+  }
 
   // まずそのままHTMLごと流し込む（この時点では <script> は動かない）
   container.innerHTML = html;
